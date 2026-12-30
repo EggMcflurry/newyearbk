@@ -277,6 +277,20 @@
       return list[Math.floor(Math.random() * list.length)];
     }
 
+    const DANCE_MOVES = ["arms", "sway", "jump", "shuffle", "pump", "bounce", "spin"];
+
+    function pickMoves() {
+      const pool = DANCE_MOVES.slice();
+      const count = 2 + Math.floor(Math.random() * 2);
+      const moves = [];
+      for (let i = 0; i < count; i += 1) moves.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+      return moves;
+    }
+
+    function crowdScale() {
+      return personScale() + 1;
+    }
+
     function resizeScene() {
       const pixelScale = 1.5;
       sceneWidth = Math.ceil(window.innerWidth / pixelScale);
@@ -296,8 +310,15 @@
           shirt: pick(SHIRTS),
           pants: pick(PANTS),
           hat: Math.random() > .55 ? pick(PALETTE) : null,
-          style: Math.floor(Math.random() * 3),
-          phase: Math.floor(Math.random() * 4)
+          // Each dancer has their own groove: a tempo that still sits on the
+          // beat (half, normal or double time), an offset from the beat,
+          // a few favourite moves and how often they switch between them.
+          moves: pickMoves(),
+          tempo: pick([.5, 1, 1, 1, 2]),
+          offset: Math.floor(Math.random() * 4) / 4 + Math.random() * .08,
+          bars: pick([4, 8, 8, 16]),
+          glassHand: Math.random() > .5 ? 1 : -1,
+          sipEvery: 3 + Math.floor(Math.random() * 6)
         });
       }
       dancers.sort((a, b) => a.yf - b.yf);
@@ -472,10 +493,16 @@
       }
     }
 
-    function drawClock(now) {
-      const cx = Math.floor(sceneWidth * .5);
+    function clockLayout() {
+      const cx = Math.floor(sceneWidth * .42);
       const cy = Math.floor(sceneHeight * .24);
       const radius = Math.max(10, Math.floor(Math.min(sceneWidth, sceneHeight) * .075));
+      const pendulumBottom = cy + radius + 3 + Math.floor(radius * .6) + 6;
+      return { cx, cy, radius, pendulumBottom };
+    }
+
+    function drawClock(now) {
+      const { cx, cy, radius } = clockLayout();
 
       for (let r = radius + 3; r >= 0; r -= 1) {
         const color = r > radius + 1 ? "#5a3d2e" : r > radius - 1 ? "#c9a15e" : "#f6ecd2";
@@ -515,8 +542,8 @@
 
     function drawBalloons(now) {
       const balloons = [
-        { x: .36, y: .1, color: "#e0607e" },
-        { x: .39, y: .14, color: "#c79bff" },
+        { x: .33, y: .1, color: "#e0607e" },
+        { x: .36, y: .14, color: "#c79bff" },
         { x: .62, y: .12, color: "#ffd078" },
         { x: .645, y: .16, color: "#8fd6ff" }
       ];
@@ -687,7 +714,8 @@
     }
 
     function boothLayout(ground) {
-      const s = personScale();
+      // DJs (and their booth) are drawn 1.5x the crowd, rounded to whole pixels.
+      const s = Math.max(2, Math.round(personScale() * 1.5));
       const cx = Math.floor(sceneWidth * .6);
       return { s, cx, top: ground - 20 * s, djXs: [cx - 21 * s, cx + 21 * s] };
     }
@@ -773,6 +801,38 @@
       pixelRect(x + 6 * s, ground - 14 * s, s, s, pulse ? "#c79bff" : "#5b3a8c");
     }
 
+    // 40x50 pixel version of IMG_3716.jpg, in the room's night palette.
+    const paintingImage = new Image();
+    paintingImage.src = "data:image/png;base64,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";
+
+    function drawPainting(booth, ground) {
+      const { s } = booth;
+      // Hangs right under the clock's pendulum, as big as fits before it
+      // would reach the DJ booth (height) or Marcus / the banner (width).
+      const clock = clockLayout();
+      const cx = clock.cx;
+      const top = clock.pendulumBottom + 6 * s;
+      const bannerLeft = booth.cx - Math.floor((textWidth("FORZA BAJEN") + 8) * s / 2) - 2 * s;
+      const rightLimit = Math.min(booth.cx - 30 * s, bannerLeft) - 4 * s;
+      const maxWidth = 2 * (rightLimit - cx);
+      const maxHeight = booth.top - 4 * s - top;
+      const k = Math.max(1, Math.min(Math.floor(maxWidth / 40), Math.floor(maxHeight / 50)));
+      const width = 40 * k;
+      const height = 50 * k;
+      const left = cx - Math.floor(width / 2);
+
+      pixelRect(left - 3 * s, top - 3 * s, width + 6 * s, height + 6 * s, "#8a6a3a");
+      pixelRect(left - 2 * s, top - 2 * s, width + 4 * s, height + 4 * s, "#c9a15e");
+      pixelRect(left - s, top - s, width + 2 * s, height + 2 * s, "#5a3d2e");
+      if (paintingImage.complete && paintingImage.naturalWidth) {
+        context.imageSmoothingEnabled = false;
+        context.drawImage(paintingImage, left, top, width, height);
+      } else {
+        pixelRect(left, top, width, height, "#1b2142");
+      }
+      pixelRect(cx - s, top - 6 * s, 2 * s, 3 * s, "#c9a15e");
+    }
+
     function drawBanner(booth, ground) {
       const { s, cx } = booth;
       const label = "FORZA BAJEN";
@@ -780,7 +840,8 @@
       const bannerWidth = tw * s + 8 * s;
       const bannerHeight = 11 * s;
       const left = cx - Math.floor(bannerWidth / 2);
-      const top = ground - 58 * s;
+      // DJ heads (with headphones) reach ground - 52s; keep the banner above them.
+      const top = ground - 69 * s;
 
       pixelRect(left - 2 * s, top - s, bannerWidth + 4 * s, s, "#fff4dc");
       pixelRect(left - 2 * s, top + bannerHeight, bannerWidth + 4 * s, s, "#fff4dc");
@@ -836,55 +897,259 @@
       }
     }
 
-    function drawDancer(dancer, ground, now) {
-      const s = personScale();
+    function drawLasers(booth, now) {
+      const { s, cx, top } = booth;
       const beat = beatInfo(now);
+      const party = celebrating(now);
+      const colors = party
+        ? ["#39ff88", "#ff3b6b", "#b06bff", "#ffd23b", "#3bd5ff", "#ff8a3b"]
+        : ["#39ff88", "#ff3b6b", "#b06bff"];
+      // Two emitters on the desk; at midnight two more on top of the speakers.
+      const emitters = [
+        { x: cx - 38 * s, y: top - 3 * s, box: true },
+        { x: cx + 38 * s, y: top - 3 * s, box: true }
+      ];
+      if (party) {
+        // on the speakers' front tweeters (the right speaker's top holds the salt platter)
+        emitters.push({ x: cx - 51 * s, y: top - 6 * s, box: true });
+        emitters.push({ x: cx + 51 * s, y: top - 6 * s, box: true });
+      }
+      const beams = party ? 14 : 6;
+      const spread = party ? .16 : .26;
+      const length = Math.max(sceneWidth, sceneHeight) * 1.3;
+      const flash = reducedMotion ? .35 : beat.phase < .25 ? .6 : .32;
+
+      context.save();
+      context.globalCompositeOperation = "lighter";
+      context.lineCap = "square";
+      emitters.forEach(({ x: ex, y: ey }, i) => {
+        const speed = party ? 700 : 1300;
+        const sweep = reducedMotion ? 0 : Math.sin(now / speed + i * 2.1) * (party ? .9 : .6);
+        for (let k = 0; k < beams; k += 1) {
+          const angle = -Math.PI / 2 + (k - (beams - 1) / 2) * spread + sweep * (i % 2 ? -1 : 1);
+          const x1 = ex + Math.cos(angle) * length;
+          const y1 = ey + Math.sin(angle) * length;
+          const color = party
+            ? colors[(k + i + Math.floor(beat.index / 2)) % colors.length]
+            : colors[(Math.floor(beat.index / 8) + i) % colors.length];
+          context.strokeStyle = color;
+          context.globalAlpha = flash * .22;
+          context.lineWidth = 3 * s;
+          context.beginPath();
+          context.moveTo(ex, ey);
+          context.lineTo(x1, y1);
+          context.stroke();
+          context.globalAlpha = flash;
+          context.lineWidth = Math.max(1, Math.floor(s / 2));
+          context.stroke();
+        }
+      });
+      context.restore();
+
+      emitters.forEach(({ x: ex, y: ey }) => {
+        pixelRect(ex - 3 * s, ey - s, 6 * s, 3 * s, "#3a3f5c");
+        pixelRect(ex - s, ey - 2 * s, 2 * s, s, "#e8ecff");
+      });
+    }
+
+    function drawSaltPlatter(booth, ground) {
+      const { s, cx } = booth;
+      // sits on top of the right speaker (speaker spans cx+44s .. cx+57s, top at ground-32s)
+      const left = cx + 43 * s;
+      const top = ground - 32 * s;
+      const width = 15 * s;
+
+      pixelRect(left, top - 2 * s, width, 2 * s, "#9aa4c8");
+      pixelRect(left + s, top - 2 * s, width - 2 * s, s, "#e8ecff");
+      pixelRect(left, top - s, width, s, "#6d7499");
+      pixelRect(left + 2 * s, top - 2 * s, 2 * s, s, "#ffffff");
+
+      // a small mountain of salt
+      const peak = left + Math.floor(width / 2);
+      const rows = [9, 7, 5, 3, 1];
+      rows.forEach((rowWidth, row) => {
+        pixelRect(peak - Math.floor(rowWidth / 2) * s, top - (3 + row) * s, rowWidth * s, s, row % 2 ? "#f4f4f4" : "#ffffff");
+      });
+      pixelRect(peak - 3 * s, top - 3 * s, s, s, "#d9dbe6");
+      pixelRect(peak + s, top - 5 * s, s, s, "#d9dbe6");
+      pixelRect(peak + 5 * s, top - 3 * s, s, s, "#ffffff");
+    }
+
+    function drawPlatter(booth, ground) {
+      const { s, cx } = booth;
+      const left = cx + 60 * s;
+      const top = ground - 13 * s;
+
+      // little side table
+      pixelRect(left, top, 18 * s, 2 * s, "#5a3d2e");
+      pixelRect(left + 8 * s, top + 2 * s, 2 * s, 11 * s, "#3a2b22");
+      pixelRect(left + 4 * s, ground - s, 10 * s, s, "#3a2b22");
+
+      // silver platter
+      pixelRect(left - s, top - 2 * s, 20 * s, 2 * s, "#9aa4c8");
+      pixelRect(left, top - 2 * s, 18 * s, s, "#e8ecff");
+      pixelRect(left - s, top - s, 20 * s, s, "#6d7499");
+      pixelRect(left + 2 * s, top - 2 * s, 2 * s, s, "#ffffff");
+
+      // powder lines, a rolled bill and a card
+      pixelRect(left + 2 * s, top - 3 * s, 5 * s, s, "#ffffff");
+      pixelRect(left + 2 * s, top - 4 * s, 4 * s, s, "#f2f2f2");
+      pixelRect(left + 8 * s, top - 3 * s, 4 * s, s, "#ffffff");
+      pixelRect(left + 13 * s, top - 3 * s, 4 * s, s, "#6fa86a");
+      pixelRect(left + 13 * s, top - 3 * s, s, s, "#a7d39f");
+      pixelRect(left + 9 * s, top - 4 * s, 3 * s, s, "#ffd078");
+    }
+
+    function drawGlass(x, y, s, tilted) {
+      if (tilted) {
+        pixelRect(x, y, 3 * s, 2 * s, "rgb(232 236 255 / 75%)");
+        pixelRect(x, y + s, 2 * s, s, "#f3c76a");
+        pixelRect(x + 3 * s, y + s, s, s, "#e8ecff");
+        return;
+      }
+      pixelRect(x, y, 2 * s, 3 * s, "rgb(232 236 255 / 75%)");
+      pixelRect(x, y + s, 2 * s, 2 * s, "#f3c76a");
+      pixelRect(x, y + s, s, s, "#fff0c2");
+      pixelRect(x + Math.floor(s / 2), y + 3 * s, s, s, "#e8ecff");
+    }
+
+    function drawDancer(dancer, ground, now) {
+      const s = crowdScale();
       const floorDepth = sceneHeight - ground;
       const foot = ground + 6 * s + Math.round(dancer.yf * Math.max(0, floorDepth * .72 - 6 * s));
-      const x = Math.floor(sceneWidth * dancer.xf);
+      const baseX = Math.floor(sceneWidth * dancer.xf);
       const still = reducedMotion;
-      const step = still ? 0 : (beat.index + dancer.phase) % 2;
-      const energy = celebrating(now) ? 2 : 1;
-      const jump = !still && dancer.style === 2 && beat.phase < .3 ? 2 * energy * s : 0;
-      const dip = !still && beat.phase < .5 ? s : 0;
+      const party = celebrating(now);
+
+      // The dancer's own clock, counted in their beats.
+      const t = still ? 0 : now / BEAT_MS * dancer.tempo + dancer.offset;
+      const b = Math.floor(t);
+      const hit = t - b < .3;
+      const step = b % 2;
+      const move = dancer.moves[Math.floor(t / dancer.bars) % dancer.moves.length];
+
+      let dx = 0;
+      let jump = 0;
+      let dip = 0;
+      let back = false;
+      let legL = 0;
+      let legR = 0;
+      let left = "down";
+      let right = "down";
+      switch (move) {
+        case "arms":
+          left = step ? "up" : "out";
+          right = step ? "out" : "up";
+          dip = hit ? s : 0;
+          break;
+        case "sway":
+          dx = (step ? 1 : -1) * s;
+          left = "out";
+          right = "out";
+          legL = step ? -s : 0;
+          legR = step ? 0 : s;
+          break;
+        case "jump":
+          jump = hit ? (party ? 4 : 2) * s : 0;
+          left = "up";
+          right = "up";
+          break;
+        case "shuffle":
+          dx = Math.round(Math.sin(t * Math.PI / 2) * 2) * s;
+          legL = step ? -s : s;
+          legR = step ? s : -s;
+          left = "bent";
+          right = "bent";
+          break;
+        case "pump":
+          left = hit ? "up" : "bent";
+          dip = hit ? 0 : s;
+          break;
+        case "bounce":
+          dip = hit ? s : 0;
+          left = "bent";
+          right = "bent";
+          break;
+        case "spin":
+          back = b % 4 === 2;
+          left = "out";
+          right = "out";
+          dx = back ? 0 : (step ? s : -s);
+          break;
+      }
+      if (still) {
+        dx = 0;
+        jump = 0;
+        dip = 0;
+        back = false;
+      }
+
+      // After midnight one hand holds champagne: sip now and then, toast mid-bar.
+      if (party) {
+        const pose = b % dancer.sipEvery === 0 ? "drink" : b % 8 === 4 ? "toast" : "hold";
+        if (dancer.glassHand < 0) left = pose;
+        else right = pose;
+      }
+
+      const x = baseX + dx;
       const y = foot - jump;
       const body = y + dip;
 
-      pixelRect(x + (2 - step) * s, y - 8 * s, 2 * s, 7 * s, dancer.pants);
-      pixelRect(x + (6 + step) * s, y - 8 * s, 2 * s, 7 * s, dancer.pants);
-      pixelRect(x + (1 - step) * s, y - s, 3 * s, s, "#1b1b24");
-      pixelRect(x + (6 + step) * s, y - s, 3 * s, s, "#1b1b24");
+      pixelRect(x + 2 * s + legL, y - 8 * s, 2 * s, 7 * s, dancer.pants);
+      pixelRect(x + 6 * s + legR, y - 8 * s, 2 * s, 7 * s, dancer.pants);
+      pixelRect(x + s + legL, y - s, 3 * s, s, "#1b1b24");
+      pixelRect(x + 6 * s + legR, y - s, 3 * s, s, "#1b1b24");
       pixelRect(x + s, body - 16 * s, 8 * s, 9 * s, dancer.shirt);
 
-      const armUp = (side) => {
-        const ax = side < 0 ? x - s : x + 9 * s;
-        pixelRect(ax, body - 22 * s, 2 * s, 8 * s, dancer.skin);
-        pixelRect(ax, body - 16 * s, 2 * s, 2 * s, dancer.shirt);
-      };
-      const armOut = (side, high) => {
-        const ax = side < 0 ? x - 2 * s : x + 9 * s;
-        pixelRect(ax, body - (high ? 17 : 14) * s, 3 * s, 2 * s, dancer.skin);
-        pixelRect(side < 0 ? ax - s : ax + 3 * s, body - (high ? 19 : 13) * s, s, 2 * s, dancer.skin);
-      };
-      if (dancer.style === 0) {
-        if (step) { armUp(-1); armUp(1); } else { armOut(-1, true); armOut(1, true); }
-      } else if (dancer.style === 1) {
-        armOut(-1, step === 1);
-        armOut(1, step === 0);
-      } else if (jump) {
-        armUp(step ? -1 : 1);
-        armOut(step ? 1 : -1, false);
-      } else {
-        armOut(-1, false);
-        armOut(1, false);
+      pixelRect(x + 3 * s, body - 17 * s, 4 * s, s, dancer.skin);
+      pixelRect(x + 2 * s, body - 23 * s, 6 * s, 6 * s, back ? dancer.hair : dancer.skin);
+      pixelRect(x + 2 * s, body - 24 * s, 6 * s, 2 * s, dancer.hair);
+      if (!back) {
+        pixelRect(x + 2 * s, body - 22 * s, s, 2 * s, dancer.hair);
+        pixelRect(x + 3 * s, body - 21 * s, s, s, "#263b37");
+        pixelRect(x + 6 * s, body - 21 * s, s, s, "#263b37");
+        if (party) pixelRect(x + 4 * s, body - 19 * s, 2 * s, s, "#8a3b3b");
       }
 
-      pixelRect(x + 3 * s, body - 17 * s, 4 * s, s, dancer.skin);
-      pixelRect(x + 2 * s, body - 23 * s, 6 * s, 6 * s, dancer.skin);
-      pixelRect(x + 2 * s, body - 24 * s, 6 * s, 2 * s, dancer.hair);
-      pixelRect(x + 2 * s, body - 22 * s, s, 2 * s, dancer.hair);
-      pixelRect(x + 3 * s, body - 21 * s, s, s, "#263b37");
-      pixelRect(x + 6 * s, body - 21 * s, s, s, "#263b37");
+      const arm = (side, pose) => {
+        const ax = side < 0 ? x - s : x + 9 * s;
+        const handX = side < 0 ? ax - s : ax + s;
+        switch (pose) {
+          case "up":
+            pixelRect(ax, body - 22 * s, 2 * s, 8 * s, dancer.skin);
+            pixelRect(ax, body - 16 * s, 2 * s, 2 * s, dancer.shirt);
+            break;
+          case "out":
+            pixelRect(side < 0 ? ax - s : ax, body - 16 * s, 3 * s, 2 * s, dancer.skin);
+            pixelRect(side < 0 ? ax - 2 * s : ax + 3 * s, body - 18 * s, s, 2 * s, dancer.skin);
+            break;
+          case "bent":
+            pixelRect(ax, body - 16 * s, 2 * s, 3 * s, dancer.shirt);
+            pixelRect(handX, body - 19 * s, 2 * s, 4 * s, dancer.skin);
+            break;
+          case "hold":
+            pixelRect(ax, body - 16 * s, 2 * s, 2 * s, dancer.shirt);
+            pixelRect(ax, body - 14 * s, 2 * s, 3 * s, dancer.skin);
+            drawGlass(handX, body - 15 * s, s, false);
+            break;
+          case "drink":
+            pixelRect(ax, body - 16 * s, 2 * s, 2 * s, dancer.shirt);
+            pixelRect(side < 0 ? ax + s : ax - s, body - 19 * s, 2 * s, 4 * s, dancer.skin);
+            drawGlass(side < 0 ? x + 2 * s : x + 5 * s, body - 20 * s, s, true);
+            break;
+          case "toast":
+            pixelRect(ax, body - 22 * s, 2 * s, 8 * s, dancer.skin);
+            pixelRect(ax, body - 16 * s, 2 * s, 2 * s, dancer.shirt);
+            drawGlass(ax, body - 26 * s, s, false);
+            break;
+          default:
+            pixelRect(ax, body - 16 * s, 2 * s, 2 * s, dancer.shirt);
+            pixelRect(ax, body - 14 * s, 2 * s, 6 * s, dancer.skin);
+        }
+      };
+      arm(-1, left);
+      arm(1, right);
+
       if (dancer.hat) {
         pixelRect(x + 3 * s, body - 26 * s, 4 * s, 2 * s, dancer.hat);
         pixelRect(x + 4 * s, body - 28 * s, 2 * s, 2 * s, dancer.hat);
@@ -948,7 +1213,12 @@
     }
 
     function drawScene(now) {
-      const wallBands = ["#141a33", "#1b2142", "#20274c", "#191f3d"];
+      // After midnight the room changes colour every second.
+      const PARTY_HUES = [130, 0, 52, 275, 210, 25, 320, 175];
+      const partyHue = PARTY_HUES[Math.floor(now / 1000) % PARTY_HUES.length];
+      const wallBands = celebrating(now) && !reducedMotion
+        ? [16, 20, 23, 18].map((light) => `hsl(${partyHue} 60% ${light}%)`)
+        : ["#141a33", "#1b2142", "#20274c", "#191f3d"];
       wallBands.forEach((color, index) => {
         pixelRect(0, Math.floor(sceneHeight * index / wallBands.length), sceneWidth, Math.ceil(sceneHeight / wallBands.length), color);
       });
@@ -984,12 +1254,16 @@
       drawDiscoSpots(now);
       drawTable(ground, now);
       const booth = boothLayout(ground);
+      drawPainting(booth, ground);
       drawBanner(booth, ground);
       DJS.forEach((dj, index) => drawDJBody(dj, booth.djXs[index], booth, now));
       drawBooth(booth, ground, now);
       DJS.forEach((dj, index) => drawDJArms(dj, booth.djXs[index], booth, now));
+      drawPlatter(booth, ground);
+      drawSaltPlatter(booth, ground);
       drawSleepingDog(ground, now);
       for (const dancer of dancers) drawDancer(dancer, ground, now);
+      drawLasers(booth, now);
       updateConfetti(now);
     }
 
