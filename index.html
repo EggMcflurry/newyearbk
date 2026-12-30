@@ -39,6 +39,23 @@
       filter: saturate(1.12) brightness(1.06);
     }
 
+    #painting {
+      position: fixed;
+      display: none;
+      object-fit: cover;
+      pointer-events: none;
+    }
+
+    /* lasers and confetti, drawn above the painting */
+    #fx-layer {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      image-rendering: pixelated;
+      pointer-events: none;
+    }
+
     .shade {
       position: fixed;
       inset: 0;
@@ -186,6 +203,8 @@
 </head>
 <body>
   <canvas id="party-scene" aria-hidden="true"></canvas>
+  <img id="painting" src="painting.jpg" alt="" aria-hidden="true">
+  <canvas id="fx-layer" aria-hidden="true"></canvas>
   <div class="shade" aria-hidden="true"></div>
 
   <div class="topline"><span class="pixel-star" aria-hidden="true"></span> Nyårsnatt i 8 bitar</div>
@@ -206,7 +225,12 @@
 
   <script>
     const canvas = document.querySelector("#party-scene");
-    const context = canvas.getContext("2d");
+    const sceneContext = canvas.getContext("2d");
+    const fxCanvas = document.querySelector("#fx-layer");
+    const fxContext = fxCanvas.getContext("2d");
+    // pixelRect and friends draw on `context`; it points at the fx layer
+    // only while lasers and confetti are drawn.
+    let context = sceneContext;
     const fireworksButton = document.querySelector("#fireworks-toggle");
     const fullscreenButton = document.querySelector("#fullscreen-toggle");
     const eyebrowEl = document.querySelector("#eyebrow");
@@ -219,7 +243,7 @@
     const startNow = new Date();
     const celebratingToday = startNow.getMonth() === 0 && startNow.getDate() === 1;
     const targetYear = celebratingToday ? startNow.getFullYear() : startNow.getFullYear() + 1;
-    const target = previewSeconds > 0
+    let target = previewSeconds > 0
       ? Date.now() + previewSeconds * 1000
       : new Date(targetYear, 0, 1, 0, 0, 0).getTime();
     const CELEBRATION_LENGTH = 90 * 1000;
@@ -265,6 +289,9 @@
       B: ["110", "101", "110", "101", "110"],
       J: ["001", "001", "001", "101", "010"],
       E: ["111", "100", "110", "100", "111"],
+      V: ["101", "101", "101", "101", "010"],
+      I: ["111", "010", "010", "010", "111"],
+      D: ["110", "101", "101", "101", "110"],
       W: ["10001", "10001", "10101", "11011", "10001"],
       " ": ["00", "00", "00", "00", "00"]
     };
@@ -277,7 +304,10 @@
       return list[Math.floor(Math.random() * list.length)];
     }
 
-    const DANCE_MOVES = ["arms", "sway", "jump", "shuffle", "pump", "bounce", "spin"];
+    const DANCE_MOVES = [
+      "arms", "sway", "jump", "shuffle", "pump", "bounce", "spin",
+      "robot", "disco", "headbang", "twist", "sprinkler", "floss", "runningman", "wave"
+    ];
 
     function pickMoves() {
       const pool = DANCE_MOVES.slice();
@@ -297,10 +327,13 @@
       sceneHeight = Math.ceil(window.innerHeight / pixelScale);
       canvas.width = sceneWidth;
       canvas.height = sceneHeight;
+      fxCanvas.width = sceneWidth;
+      fxCanvas.height = sceneHeight;
+      paintingBox = "";
       skyWindows.length = 0;
       stars.length = 0;
       dancers.length = 0;
-      const dancerCount = Math.max(8, Math.min(18, Math.floor(sceneWidth / 60))) + 40;
+      const dancerCount = Math.max(8, Math.min(18, Math.floor(sceneWidth / 60))) + 70;
       for (let i = 0; i < dancerCount; i += 1) {
         dancers.push({
           xf: .22 + (i + Math.random() * .8) / dancerCount * .68,
@@ -310,6 +343,9 @@
           shirt: pick(SHIRTS),
           pants: pick(PANTS),
           hat: Math.random() > .55 ? pick(PALETTE) : null,
+          outfit: pick(["pants", "pants", "pants", "dress", "dress", "shorts"]),
+          hairStyle: pick(["short", "short", "long", "long", "bun", "mohawk"]),
+          shades: Math.random() > .8,
           // Each dancer has their own groove: a tempo that still sits on the
           // beat (half, normal or double time), an offset from the beat,
           // a few favourite moves and how often they switch between them.
@@ -322,6 +358,16 @@
         });
       }
       dancers.sort((a, b) => a.yf - b.yf);
+      // The HUSS guy: one of the front rows, near the middle of the floor.
+      const front = dancers.slice(-15);
+      const hussGuy = front.reduce((best, d) => (Math.abs(d.xf - .5) < Math.abs(best.xf - .5) ? d : best), front[0]);
+      hussGuy.huss = true;
+      hussGuy.hat = null;
+      hussGuy.outfit = "pants";
+      // stand him in the very front row so nobody hides his boxing
+      hussGuy.yf = 1;
+      dancers.splice(dancers.indexOf(hussGuy), 1);
+      dancers.push(hussGuy);
       for (const layout of windowLayouts) {
         const skyWindow = {
           x: Math.floor(sceneWidth * layout.left),
@@ -801,36 +847,45 @@
       pixelRect(x + 6 * s, ground - 14 * s, s, s, pulse ? "#c79bff" : "#5b3a8c");
     }
 
-    // 40x50 pixel version of IMG_3716.jpg, in the room's night palette.
-    const paintingImage = new Image();
-    paintingImage.src = "data:image/png;base64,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";
+    // The painting itself is a real <img> (painting.jpg) laid exactly over the
+    // frame, so it stays sharp instead of going through the pixelated canvas.
+    const paintingEl = document.querySelector("#painting");
+    let paintingBox = "";
 
     function drawPainting(booth, ground) {
       const { s } = booth;
       // Hangs right under the clock's pendulum, as big as fits before it
-      // would reach the DJ booth (height) or Marcus / the banner (width).
+      // would reach the speakers (height) or Marcus / the banner (width).
       const clock = clockLayout();
       const cx = clock.cx;
       const top = clock.pendulumBottom + 6 * s;
       const bannerLeft = booth.cx - Math.floor((textWidth("FORZA BAJEN") + 8) * s / 2) - 2 * s;
       const rightLimit = Math.min(booth.cx - 30 * s, bannerLeft) - 4 * s;
       const maxWidth = 2 * (rightLimit - cx);
-      const maxHeight = booth.top - 4 * s - top;
-      const k = Math.max(1, Math.min(Math.floor(maxWidth / 40), Math.floor(maxHeight / 50)));
-      const width = 40 * k;
-      const height = 50 * k;
+      const speakerTop = booth.top - 12 * s;
+      const maxHeight = speakerTop - 4 * s - top;
+      const height = Math.max(20, Math.floor(Math.min(maxHeight, maxWidth * 1.25)));
+      const width = Math.floor(height * .8);
       const left = cx - Math.floor(width / 2);
 
       pixelRect(left - 3 * s, top - 3 * s, width + 6 * s, height + 6 * s, "#8a6a3a");
       pixelRect(left - 2 * s, top - 2 * s, width + 4 * s, height + 4 * s, "#c9a15e");
       pixelRect(left - s, top - s, width + 2 * s, height + 2 * s, "#5a3d2e");
-      if (paintingImage.complete && paintingImage.naturalWidth) {
-        context.imageSmoothingEnabled = false;
-        context.drawImage(paintingImage, left, top, width, height);
-      } else {
-        pixelRect(left, top, width, height, "#1b2142");
-      }
+      pixelRect(left, top, width, height, "#1b2142");
       pixelRect(cx - s, top - 6 * s, 2 * s, 3 * s, "#c9a15e");
+
+      // scene pixels -> CSS pixels
+      const scaleX = canvas.clientWidth / sceneWidth;
+      const scaleY = canvas.clientHeight / sceneHeight;
+      const box = `${left * scaleX}px,${top * scaleY}px,${width * scaleX}px,${height * scaleY}px`;
+      if (box !== paintingBox) {
+        paintingBox = box;
+        paintingEl.style.left = `${left * scaleX}px`;
+        paintingEl.style.top = `${top * scaleY}px`;
+        paintingEl.style.width = `${width * scaleX}px`;
+        paintingEl.style.height = `${height * scaleY}px`;
+        paintingEl.style.display = "block";
+      }
     }
 
     function drawBanner(booth, ground) {
@@ -1036,7 +1091,58 @@
       let legR = 0;
       let left = "down";
       let right = "down";
+      let liftL = 0;
+      let liftR = 0;
+      let headDx = 0;
+      let headDy = 0;
+      const half = t * 2 - Math.floor(t * 2) < .5;
       switch (move) {
+        case "robot": {
+          const poses = [["robotUp", "robotDown"], ["robotDown", "robotUp"], ["out", "robotUp"], ["robotUp", "out"]];
+          [left, right] = poses[b % 4];
+          headDx = (b % 4 < 2 ? 1 : -1) * Math.floor(s / 2);
+          break;
+        }
+        case "disco":
+          left = step ? "diagUp" : "diagDown";
+          dx = step ? s : 0;
+          legR = step ? s : 0;
+          break;
+        case "headbang":
+          headDy = hit ? 2 * s : 0;
+          dip = hit ? s : 0;
+          left = "bent";
+          right = "bent";
+          break;
+        case "twist":
+          dx = (step ? 1 : -1) * s;
+          legL = (step ? 1 : -1) * s;
+          legR = (step ? 1 : -1) * s;
+          left = "bent";
+          right = "out";
+          dip = s;
+          break;
+        case "sprinkler":
+          left = "behindHead";
+          right = half ? "out" : "diagDown";
+          legR = step ? s : 0;
+          break;
+        case "floss":
+          dx = (step ? -1 : 1) * s;
+          left = step ? "diagDown" : "down";
+          right = step ? "down" : "diagDown";
+          break;
+        case "runningman":
+          liftL = step ? 3 * s : 0;
+          liftR = step ? 0 : 3 * s;
+          left = step ? "bent" : "down";
+          right = step ? "down" : "bent";
+          break;
+        case "wave":
+          left = half ? "diagUp" : "diagDown";
+          right = half ? "diagDown" : "diagUp";
+          dip = half ? 0 : s;
+          break;
         case "arms":
           left = step ? "up" : "out";
           right = step ? "out" : "up";
@@ -1082,10 +1188,30 @@
         jump = 0;
         dip = 0;
         back = false;
+        liftL = 0;
+        liftR = 0;
+        headDx = 0;
+        headDy = 0;
+      }
+
+      // The HUSS guy shadow-boxes: fast jabs on every half beat, guard up.
+      const boxing = dancer.huss && hussElapsed >= 0;
+      if (boxing) {
+        const jab = Math.floor(now / (BEAT_MS / 2)) % 2;
+        left = jab ? "punch" : "guard";
+        right = jab ? "guard" : "punch";
+        dx = (Math.floor(now / BEAT_MS) % 2 ? 1 : -1) * s;
+        dip = Math.floor(now / (BEAT_MS / 2)) % 2 ? s : 0;
+        jump = 0;
+        back = false;
+        liftL = 0;
+        liftR = 0;
+        headDx = jab ? s : -s;
+        headDy = 0;
       }
 
       // After midnight one hand holds champagne: sip now and then, toast mid-bar.
-      if (party) {
+      if (party && !boxing) {
         const pose = b % dancer.sipEvery === 0 ? "drink" : b % 8 === 4 ? "toast" : "hold";
         if (dancer.glassHand < 0) left = pose;
         else right = pose;
@@ -1095,20 +1221,47 @@
       const y = foot - jump;
       const body = y + dip;
 
-      pixelRect(x + 2 * s + legL, y - 8 * s, 2 * s, 7 * s, dancer.pants);
-      pixelRect(x + 6 * s + legR, y - 8 * s, 2 * s, 7 * s, dancer.pants);
-      pixelRect(x + s + legL, y - s, 3 * s, s, "#1b1b24");
-      pixelRect(x + 6 * s + legR, y - s, 3 * s, s, "#1b1b24");
+      // legs (bare under dresses and shorts), a lifted knee shortens a leg
+      const legColor = dancer.outfit === "pants" ? dancer.pants : dancer.skin;
+      pixelRect(x + 2 * s + legL, y - 8 * s, 2 * s, 7 * s - liftL, legColor);
+      pixelRect(x + 6 * s + legR, y - 8 * s, 2 * s, 7 * s - liftR, legColor);
+      pixelRect(x + s + legL, y - s - liftL, 3 * s, s, "#1b1b24");
+      pixelRect(x + 6 * s + legR, y - s - liftR, 3 * s, s, "#1b1b24");
+      if (dancer.outfit === "shorts") {
+        pixelRect(x + s, y - 9 * s, 8 * s, 4 * s, dancer.pants);
+      }
       pixelRect(x + s, body - 16 * s, 8 * s, 9 * s, dancer.shirt);
+      if (dancer.outfit === "dress") {
+        pixelRect(x, body - 8 * s, 10 * s, Math.max(s, y - 4 * s - (body - 8 * s)), dancer.shirt);
+        pixelRect(x, body - 8 * s, 10 * s, s, dancer.pants);
+      }
 
+      // head, hair and face (headbangers and robots move the head on its own)
+      const hx = x + headDx;
+      const hb = body + headDy;
       pixelRect(x + 3 * s, body - 17 * s, 4 * s, s, dancer.skin);
-      pixelRect(x + 2 * s, body - 23 * s, 6 * s, 6 * s, back ? dancer.hair : dancer.skin);
-      pixelRect(x + 2 * s, body - 24 * s, 6 * s, 2 * s, dancer.hair);
+      if (dancer.hairStyle === "long") {
+        pixelRect(hx + s, hb - 23 * s, s, 7 * s, dancer.hair);
+        pixelRect(hx + 8 * s, hb - 23 * s, s, 7 * s, dancer.hair);
+      }
+      pixelRect(hx + 2 * s, hb - 23 * s, 6 * s, 6 * s, back ? dancer.hair : dancer.skin);
+      pixelRect(hx + 2 * s, hb - 24 * s, 6 * s, 2 * s, dancer.hair);
+      if (dancer.hairStyle === "bun" && !dancer.hat) {
+        pixelRect(hx + 4 * s, hb - 26 * s, 2 * s, 2 * s, dancer.hair);
+      }
+      if (dancer.hairStyle === "mohawk" && !dancer.hat) {
+        pixelRect(hx + 4 * s, hb - 27 * s, 2 * s, 3 * s, dancer.hat || "#e0607e");
+      }
       if (!back) {
-        pixelRect(x + 2 * s, body - 22 * s, s, 2 * s, dancer.hair);
-        pixelRect(x + 3 * s, body - 21 * s, s, s, "#263b37");
-        pixelRect(x + 6 * s, body - 21 * s, s, s, "#263b37");
-        if (party) pixelRect(x + 4 * s, body - 19 * s, 2 * s, s, "#8a3b3b");
+        pixelRect(hx + 2 * s, hb - 22 * s, s, 2 * s, dancer.hair);
+        if (dancer.shades) {
+          pixelRect(hx + 2 * s, hb - 21 * s, 6 * s, s, "#111118");
+          pixelRect(hx + 3 * s, hb - 21 * s, s, s, "#3a3f5c");
+        } else {
+          pixelRect(hx + 3 * s, hb - 21 * s, s, s, "#263b37");
+          pixelRect(hx + 6 * s, hb - 21 * s, s, s, "#263b37");
+        }
+        if (party) pixelRect(hx + 4 * s, hb - 19 * s, 2 * s, s, "#8a3b3b");
       }
 
       const arm = (side, pose) => {
@@ -1142,6 +1295,36 @@
             pixelRect(ax, body - 16 * s, 2 * s, 2 * s, dancer.shirt);
             drawGlass(ax, body - 26 * s, s, false);
             break;
+          case "diagUp":
+            pixelRect(ax, body - 16 * s, 2 * s, 2 * s, dancer.shirt);
+            pixelLine(ax + s, body - 16 * s, ax + side * 4 * s + s, body - 24 * s, 2 * s, dancer.skin);
+            break;
+          case "diagDown":
+            pixelRect(ax, body - 16 * s, 2 * s, 2 * s, dancer.shirt);
+            pixelLine(ax + s, body - 14 * s, ax + side * 4 * s + s, body - 9 * s, 2 * s, dancer.skin);
+            break;
+          case "behindHead":
+            pixelRect(ax, body - 16 * s, 2 * s, 2 * s, dancer.shirt);
+            pixelRect(ax, body - 22 * s, 2 * s, 6 * s, dancer.skin);
+            pixelRect(side < 0 ? ax + s : ax - s, body - 24 * s, 2 * s, 2 * s, dancer.skin);
+            break;
+          case "punch":
+            pixelRect(side < 0 ? ax - 4 * s : ax, body - 17 * s, 6 * s, 2 * s, dancer.skin);
+            pixelRect(side < 0 ? ax - 6 * s : ax + 5 * s, body - 18 * s, 3 * s, 3 * s, "#d34b45");
+            break;
+          case "guard":
+            pixelRect(ax, body - 16 * s, 2 * s, 2 * s, dancer.shirt);
+            pixelRect(side < 0 ? ax + s : ax - s, body - 21 * s, 2 * s, 5 * s, dancer.skin);
+            pixelRect(side < 0 ? ax + s : ax - 2 * s, body - 23 * s, 3 * s, 3 * s, "#d34b45");
+            break;
+          case "robotUp":
+            pixelRect(side < 0 ? ax - 2 * s : ax, body - 16 * s, 4 * s, 2 * s, dancer.shirt);
+            pixelRect(side < 0 ? ax - 2 * s : ax + 2 * s, body - 21 * s, 2 * s, 5 * s, dancer.skin);
+            break;
+          case "robotDown":
+            pixelRect(side < 0 ? ax - 2 * s : ax, body - 16 * s, 4 * s, 2 * s, dancer.shirt);
+            pixelRect(side < 0 ? ax - 2 * s : ax + 2 * s, body - 14 * s, 2 * s, 5 * s, dancer.skin);
+            break;
           default:
             pixelRect(ax, body - 16 * s, 2 * s, 2 * s, dancer.shirt);
             pixelRect(ax, body - 14 * s, 2 * s, 6 * s, dancer.skin);
@@ -1151,9 +1334,317 @@
       arm(1, right);
 
       if (dancer.hat) {
-        pixelRect(x + 3 * s, body - 26 * s, 4 * s, 2 * s, dancer.hat);
-        pixelRect(x + 4 * s, body - 28 * s, 2 * s, 2 * s, dancer.hat);
-        pixelRect(x + 4 * s, body - 29 * s, 2 * s, s, "#fff4dc");
+        pixelRect(hx + 3 * s, hb - 26 * s, 4 * s, 2 * s, dancer.hat);
+        pixelRect(hx + 4 * s, hb - 28 * s, 2 * s, 2 * s, dancer.hat);
+        pixelRect(hx + 4 * s, hb - 29 * s, 2 * s, s, "#fff4dc");
+      }
+      if (boxing) dancer.headTop = { x: hx + 5 * s, y: hb - 25 * s };
+    }
+
+    // ---------- food delivery ----------
+    // Once an hour a delivery rider in pink brings food, puts the bag down
+    // and leaves; the bag stays for 10 minutes. ?food=1 (or the F key)
+    // brings him 3 seconds after load.
+    const FOOD_INTERVAL = 60 * 60 * 1000;
+    const FOOD_LENGTH = 16000;
+    const FOOD_BAG_STAYS = 10 * 60 * 1000;
+    let nextFoodAt = Date.now() + (new URLSearchParams(location.search).has("food") ? 3000 : FOOD_INTERVAL);
+    let foodStartedAt = 0;
+    let foodDroppedAt = 0;
+    const FOOD_PINK = "#d70f64";
+
+    function drawFoodBag(x, y, s) {
+      pixelRect(x, y - 5 * s, 6 * s, 5 * s, FOOD_PINK);
+      pixelRect(x, y - 5 * s, 6 * s, s, "#f04a8c");
+      pixelRect(x + 2 * s, y - 7 * s, 2 * s, s, "#f2eee0");
+      pixelRect(x + s, y - 6 * s, s, s, "#f2eee0");
+      pixelRect(x + 4 * s, y - 6 * s, s, s, "#f2eee0");
+      pixelRect(x + 2 * s, y - 3 * s, 2 * s, s, "#ffffff");
+    }
+
+    function drawRider(ground, now, elapsed) {
+      const s = crowdScale();
+      const tp = Math.max(1, Math.floor(s * .6));
+      const y = ground + Math.round((sceneHeight - ground) * .62);
+      const stopX = Math.floor(sceneWidth * .19);
+      const startX = -22 * s;
+      const W = 16;
+      let x = stopX;
+      let walking = false;
+      let liftBag = false;
+      let carrying = true;
+      if (elapsed < 5000) {
+        x = startX + (stopX - startX) * (elapsed / 5000);
+        walking = true;
+      } else if (elapsed < 8000) {
+        liftBag = true;
+      } else if (elapsed < 9000) {
+        carrying = false;
+      } else {
+        carrying = false;
+        x = stopX + (startX - stopX) * ((elapsed - 9000) / 7000);
+        walking = true;
+      }
+      x = Math.round(x);
+      const step = walking ? Math.floor(now / 200) % 2 : 0;
+      const skin = "#d9a074";
+
+      // delivery box on his back, sticking up behind the head
+      pixelRect(x + s, y - 34 * s, (W - 2) * s, 10 * s, "#b80c55");
+      pixelRect(x + s, y - 34 * s, (W - 2) * s, s, "#f04a8c");
+
+      // legs and sneakers
+      pixelRect(x + 4 * s - step * s, y - 9 * s, 3 * s, 8 * s, "#2a2a35");
+      pixelRect(x + 9 * s + step * s, y - 9 * s, 3 * s, 8 * s, "#2a2a35");
+      pixelRect(x + 3 * s - step * s, y - s, 5 * s, s, "#f2eee0");
+      pixelRect(x + 8 * s + step * s, y - s, 5 * s, s, "#f2eee0");
+
+      // pink jacket with the name across the chest
+      pixelRect(x, y - 26 * s, W * s, 17 * s, FOOD_PINK);
+      pixelRect(x, y - 26 * s, W * s, s, "#f04a8c");
+      pixelRect(x + 8 * s, y - 18 * s, Math.max(1, Math.floor(s / 2)), 9 * s, "#a00b4a");
+      const name = "FOODORA";
+      const nameWidth = textWidth(name) * tp;
+      drawPixelText(name, x + Math.floor((W * s - nameWidth) / 2), y - 23 * s, tp, "#ffffff");
+
+      // head and helmet
+      pixelRect(x + 5 * s, y - 32 * s, 6 * s, 6 * s, skin);
+      pixelRect(x + 4 * s, y - 36 * s, 8 * s, 3 * s, FOOD_PINK);
+      pixelRect(x + 5 * s, y - 37 * s, 6 * s, s, FOOD_PINK);
+      pixelRect(x + 7 * s, y - 37 * s, 2 * s, 4 * s, "#ffffff");
+      pixelRect(x + 4 * s, y - 33 * s, 8 * s, s, "#202434");
+      pixelRect(x + 4 * s, y - 32 * s, s, 4 * s, "#202434");
+      pixelRect(x + 11 * s, y - 32 * s, s, 4 * s, "#202434");
+      pixelRect(x + 6 * s, y - 30 * s, s, s, "#263b37");
+      pixelRect(x + 9 * s, y - 30 * s, s, s, "#263b37");
+      pixelRect(x + 7 * s, y - 28 * s, 2 * s, s, "#8a3b3b");
+
+      // left arm swings; right arm carries the bag, lifts it, then waves
+      pixelRect(x - 2 * s, y - 26 * s + step * s, 2 * s, 9 * s, FOOD_PINK);
+      pixelRect(x - 2 * s, y - 17 * s + step * s, 2 * s, 2 * s, skin);
+      if (liftBag) {
+        pixelRect(x + W * s, y - 34 * s, 2 * s, 9 * s, FOOD_PINK);
+        pixelRect(x + W * s, y - 36 * s, 2 * s, 2 * s, skin);
+        drawFoodBag(x + W * s - 2 * s, y - 36 * s, s);
+      } else if (carrying) {
+        pixelRect(x + W * s, y - 26 * s, 2 * s, 9 * s, FOOD_PINK);
+        pixelRect(x + W * s, y - 17 * s, 2 * s, 2 * s, skin);
+        drawFoodBag(x + W * s - s, y - 10 * s, s);
+      } else {
+        pixelRect(x + W * s, y - 26 * s, 2 * s, 9 * s, FOOD_PINK);
+        pixelRect(x + W * s, y - 17 * s, 2 * s, 2 * s, skin);
+      }
+    }
+
+    function updateFood(ground, now) {
+      const s = crowdScale();
+      const bagX = Math.floor(sceneWidth * .19) + 18 * s;
+      const bagY = ground + Math.round((sceneHeight - ground) * .62);
+      if (foodDroppedAt && now - foodDroppedAt < FOOD_BAG_STAYS) drawFoodBag(bagX, bagY, s);
+      if (reducedMotion) return;
+      if (!foodStartedAt && now >= nextFoodAt) foodStartedAt = nextFoodAt;
+      if (!foodStartedAt) return;
+      const elapsed = now - foodStartedAt;
+      if (elapsed >= 8000 && foodDroppedAt < foodStartedAt) foodDroppedAt = foodStartedAt + 8000;
+      if (elapsed < FOOD_LENGTH) {
+        drawRider(ground, now, elapsed);
+      } else {
+        nextFoodAt = foodStartedAt + FOOD_INTERVAL;
+        foodStartedAt = 0;
+      }
+    }
+
+    // ---------- HUSS ----------
+    // Every 3 minutes the HUSS guy shadow-boxes and shouts. ?huss=1 starts
+    // it 3 seconds after load.
+    const HUSS_INTERVAL = 3 * 60 * 1000;
+    const HUSS_LENGTH = 8000;
+    let nextHussAt = Date.now() + (new URLSearchParams(location.search).has("huss") ? 3000 : HUSS_INTERVAL);
+    let hussStartedAt = 0;
+    let hussElapsed = -1;
+
+    function updateHuss(now) {
+      hussElapsed = -1;
+      if (reducedMotion) return;
+      if (!hussStartedAt && now >= nextHussAt) hussStartedAt = nextHussAt;
+      if (!hussStartedAt) return;
+      const elapsed = now - hussStartedAt;
+      if (elapsed < HUSS_LENGTH) {
+        hussElapsed = elapsed;
+      } else {
+        nextHussAt = hussStartedAt + HUSS_INTERVAL;
+        hussStartedAt = 0;
+      }
+    }
+
+    function drawHussBubble() {
+      if (hussElapsed < 0) return;
+      const guy = dancers.find((d) => d.huss);
+      if (!guy || !guy.headTop) return;
+      const s = crowdScale();
+      const tp = Math.max(1, s - 1);
+      // one more HUSS every 0.6 s, the full line stays up, then it repeats
+      const words = Math.min(3, 1 + Math.floor((hussElapsed % 4000) / 600));
+      const text = Array(words).fill("HUSS").join(" ");
+      const full = textWidth("HUSS HUSS HUSS") * tp;
+      const pad = 3 * tp;
+      const width = full + pad * 2;
+      const height = 5 * tp + pad * 2;
+      const left = Math.max(2, Math.min(sceneWidth - width - 2, guy.headTop.x - Math.floor(width / 2)));
+      const top = guy.headTop.y - height - 5 * s;
+
+      pixelRect(left - tp, top - tp, width + 2 * tp, height + 2 * tp, "#14162a");
+      pixelRect(left, top, width, height, "#fff4dc");
+      const tailX = Math.max(left + pad, Math.min(left + width - pad, guy.headTop.x));
+      pixelRect(tailX - tp, top + height, 3 * tp, tp, "#fff4dc");
+      pixelRect(tailX, top + height + tp, tp, 2 * tp, "#fff4dc");
+      drawPixelText(text, left + pad, top + pad, tp, "#d34b45");
+    }
+
+    // ---------- Arvid ----------
+    // Every 5 minutes Arvid wanders in in his bathrobe with a beer, turns
+    // around, flashes the room and wanders off again. ?arvid=1 brings him
+    // in after 3 seconds.
+    const ARVID_INTERVAL = 5 * 60 * 1000;
+    const ARVID_LENGTH = 16000;
+    let nextArvidAt = Date.now() + (new URLSearchParams(location.search).has("arvid") ? 3000 : ARVID_INTERVAL);
+    let arvidStartedAt = 0;
+
+    function drawBeer(x, y, s) {
+      pixelRect(x, y, 2 * s, 5 * s, "#7a4a1e");
+      pixelRect(x, y + 2 * s, 2 * s, 2 * s, "#f2eee0");
+      pixelRect(x + Math.floor(s / 2), y - 2 * s, s, 2 * s, "#7a4a1e");
+      pixelRect(x + Math.floor(s / 2), y - 3 * s, s, s, "#ffd078");
+    }
+
+    function drawArvid(ground, now, elapsed) {
+      const s = crowdScale();
+      const tp = Math.max(1, s - 1);
+      const y = ground + Math.round((sceneHeight - ground) * .55);
+      const stopX = Math.floor(sceneWidth * .12);
+      const startX = -20 * s;
+      const W = 14;
+      let x = stopX;
+      let walking = false;
+      let back = false;
+      let flashing = false;
+      let cheers = false;
+      if (elapsed < 4000) {
+        x = startX + (stopX - startX) * (elapsed / 4000);
+        walking = true;
+      } else if (elapsed < 5000) {
+        cheers = true;
+      } else if (elapsed < 5500) {
+        back = true;
+      } else if (elapsed < 10000) {
+        back = true;
+        flashing = true;
+      } else if (elapsed < 11000) {
+        back = true;
+      } else if (elapsed < 12000) {
+        cheers = true;
+      } else {
+        x = stopX + (startX - stopX) * ((elapsed - 12000) / 4000);
+        walking = true;
+      }
+      x = Math.round(x);
+      const step = walking ? Math.floor(now / 220) % 2 : 0;
+      const wiggle = flashing ? (Math.floor(now / 180) % 2 ? s : -s) : 0;
+      const robe = "#2f5fa8";
+      const robeDark = "#234a85";
+      const trim = "#f2eee0";
+      const skin = "#f1caa4";
+      const hair = "#c98a3e";
+
+      // bare legs and slippers
+      pixelRect(x + 3 * s - step * s, y - 9 * s, 3 * s, 8 * s, skin);
+      pixelRect(x + 8 * s + step * s, y - 9 * s, 3 * s, 8 * s, skin);
+      pixelRect(x + 2 * s - step * s, y - s, 5 * s, s, "#c7cfe8");
+      pixelRect(x + 7 * s + step * s, y - s, 5 * s, s, "#c7cfe8");
+
+      if (!back) {
+        pixelRect(x, y - 26 * s, W * s, 18 * s, robe);
+        pixelRect(x + 5 * s, y - 26 * s, 4 * s, 5 * s, skin);
+        pixelRect(x + 4 * s, y - 26 * s, s, 8 * s, trim);
+        pixelRect(x + 9 * s, y - 26 * s, s, 8 * s, trim);
+        pixelRect(x + 7 * s, y - 18 * s, s, 10 * s, robeDark);
+        pixelRect(x, y - 17 * s, W * s, s, trim);
+        pixelRect(x + 2 * s, y - 16 * s, s, 3 * s, trim);
+        pixelRect(x, y - 9 * s, W * s, s, robeDark);
+        // head
+        pixelRect(x + 4 * s, y - 33 * s, 6 * s, 7 * s, skin);
+        pixelRect(x + 3 * s, y - 34 * s, 8 * s, 2 * s, hair);
+        pixelRect(x + 3 * s, y - 35 * s, 2 * s, s, hair);
+        pixelRect(x + 8 * s, y - 35 * s, 2 * s, s, hair);
+        pixelRect(x + 5 * s, y - 30 * s, s, s, "#263b37");
+        pixelRect(x + 8 * s, y - 30 * s, s, s, "#263b37");
+        pixelRect(x + 6 * s, y - 28 * s, 3 * s, s, "#8a3b3b");
+        pixelRect(x + 4 * s, y - 28 * s, s, s, "#e0a090");
+        pixelRect(x + 9 * s, y - 28 * s, s, s, "#e0a090");
+        // left arm down
+        pixelRect(x - 2 * s, y - 26 * s, 2 * s, 9 * s, robe);
+        pixelRect(x - 2 * s, y - 17 * s, 2 * s, 2 * s, skin);
+        // right arm with the beer, raised when he says cheers
+        if (cheers) {
+          pixelRect(x + W * s, y - 33 * s, 2 * s, 8 * s, robe);
+          pixelRect(x + W * s, y - 35 * s, 2 * s, 2 * s, skin);
+          drawBeer(x + W * s, y - 40 * s, s);
+        } else {
+          pixelRect(x + W * s, y - 26 * s, 2 * s, 8 * s, robe);
+          pixelRect(x + W * s, y - 18 * s, 2 * s, 2 * s, skin);
+          drawBeer(x + W * s, y - 22 * s, s);
+        }
+        return;
+      }
+
+      // seen from behind: the name across the back
+      const robeBottom = flashing ? y - 15 * s : y - 8 * s;
+      pixelRect(x, y - 26 * s, W * s, robeBottom - (y - 26 * s), robe);
+      const name = "ARVID";
+      const nameWidth = textWidth(name) * tp;
+      drawPixelText(name, x + Math.floor((W * s - nameWidth) / 2), y - 24 * s, tp, "#ffd078");
+      pixelRect(x, y - 17 * s, W * s, s, trim);
+      if (flashing) {
+        // robe hitched up, bare butt wiggling
+        pixelRect(x - s, y - 16 * s, (W + 2) * s, 2 * s, robeDark);
+        const bx = x + 2 * s + wiggle;
+        pixelRect(bx + s, y - 14 * s, 4 * s, 6 * s, "#f4b8a4");
+        pixelRect(bx + 5 * s, y - 14 * s, 4 * s, 6 * s, "#f4b8a4");
+        pixelRect(bx, y - 13 * s, s, 4 * s, "#f4b8a4");
+        pixelRect(bx + 9 * s, y - 13 * s, s, 4 * s, "#f4b8a4");
+        pixelRect(bx + 5 * s - Math.max(1, Math.floor(s / 3)), y - 14 * s, Math.max(1, Math.floor(s / 2)), 5 * s, "#c8877a");
+        pixelRect(bx + s, y - 9 * s, 8 * s, s, "#e09a88");
+        pixelRect(bx + 2 * s, y - 13 * s, s, s, "#ffd6c8");
+        pixelRect(bx + 6 * s, y - 13 * s, s, s, "#ffd6c8");
+      } else {
+        pixelRect(x, y - 9 * s, W * s, s, robeDark);
+      }
+      // back of the head
+      pixelRect(x + 4 * s, y - 33 * s, 6 * s, 7 * s, hair);
+      pixelRect(x + 3 * s, y - 34 * s, 8 * s, 2 * s, hair);
+      pixelRect(x + 3 * s, y - 30 * s, s, 2 * s, skin);
+      pixelRect(x + 10 * s, y - 30 * s, s, 2 * s, skin);
+      // arms: holding the robe up while flashing, beer in the right hand
+      const handY = flashing ? y - 16 * s : y - 17 * s;
+      pixelRect(x - 2 * s, y - 26 * s, 2 * s, handY - (y - 26 * s), robe);
+      pixelRect(x - 2 * s, handY, 2 * s, 2 * s, skin);
+      pixelRect(x + W * s, y - 26 * s, 2 * s, handY - (y - 26 * s), robe);
+      pixelRect(x + W * s, handY, 2 * s, 2 * s, skin);
+      drawBeer(x + W * s, handY - 4 * s, s);
+    }
+
+    function updateArvid(ground, now) {
+      if (reducedMotion) return;
+      // Start at the scheduled moment, not at the first frame we happen to
+      // draw (a throttled or background tab would otherwise shift him).
+      if (!arvidStartedAt && now >= nextArvidAt) arvidStartedAt = nextArvidAt;
+      if (!arvidStartedAt) return;
+      const elapsed = now - arvidStartedAt;
+      if (elapsed < ARVID_LENGTH) {
+        drawArvid(ground, now, elapsed);
+      } else {
+        nextArvidAt = arvidStartedAt + ARVID_INTERVAL;
+        arvidStartedAt = 0;
       }
     }
 
@@ -1262,9 +1753,16 @@
       drawPlatter(booth, ground);
       drawSaltPlatter(booth, ground);
       drawSleepingDog(ground, now);
+      updateHuss(now);
       for (const dancer of dancers) drawDancer(dancer, ground, now);
+      updateArvid(ground, now);
+      updateFood(ground, now);
+      drawHussBubble();
+      fxContext.clearRect(0, 0, sceneWidth, sceneHeight);
+      context = fxContext;
       drawLasers(booth, now);
       updateConfetti(now);
+      context = sceneContext;
     }
 
     function updateText(now) {
@@ -1318,6 +1816,26 @@
       const isFullscreen = Boolean(document.fullscreenElement);
       fullscreenButton.textContent = isFullscreen ? "Avsluta helskärm" : "Helskärm";
       fullscreenButton.title = isFullscreen ? "Avsluta helskärm" : "Visa i helskärm";
+    });
+
+    // Demo keys: A = Arvid now, H = HUSS now, F = food delivery now,
+    // M = midnight in 5 seconds.
+    document.addEventListener("keydown", (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === "a") {
+        arvidStartedAt = 0;
+        nextArvidAt = Date.now();
+      } else if (key === "h") {
+        hussStartedAt = 0;
+        nextHussAt = Date.now();
+      } else if (key === "f") {
+        foodStartedAt = 0;
+        nextFoodAt = Date.now();
+      } else if (key === "m") {
+        target = Date.now() + 5000;
+        lastCountdownText = "";
+      }
     });
 
     window.addEventListener("resize", resizeScene);
