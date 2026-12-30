@@ -236,8 +236,46 @@
     let sceneHeight = 0;
     let paused = reducedMotion;
     let frame = 0;
-    let celebrationStartedAt = 0;
     let lastCountdownText = "";
+
+    const BPM = 124;
+    const BEAT_MS = 60000 / BPM;
+    const DJS = [
+      { name: "MARCUS", shirt: "#15151f", text: "#ffd078", skin: "#f1caa4", hair: "#5a3529", cup: "#e0607e", side: -1, phase: 0 },
+      { name: "NOAH", shirt: "#5b3a8c", text: "#fff4dc", skin: "#e8c89c", hair: "#2a1d18", cup: "#8fd6ff", side: 1, phase: 2 }
+    ];
+    const SKINS = ["#f1caa4", "#e8c89c", "#d9a074", "#a8704a", "#6e4630"];
+    const HAIRS = ["#2a1d18", "#5a3529", "#c98a3e", "#e8d9a0", "#1b1b24", "#9a3b3b"];
+    const SHIRTS = ["#e0607e", "#8fd6ff", "#b8d68b", "#c79bff", "#ffd078", "#f2eee0", "#3a7a55", "#d87967"];
+    const PANTS = ["#263b37", "#20262a", "#3a3f5c", "#493d32", "#2f2f6a"];
+    const dancers = [];
+    // Pixel font for the DJ shirts: 5 rows per glyph, variable width.
+    const GLYPHS = {
+      M: ["10001", "11011", "10101", "10001", "10001"],
+      A: ["010", "101", "111", "101", "101"],
+      R: ["110", "101", "110", "101", "101"],
+      C: ["011", "100", "100", "100", "011"],
+      U: ["101", "101", "101", "101", "111"],
+      S: ["011", "100", "010", "001", "110"],
+      N: ["1001", "1101", "1011", "1001", "1001"],
+      O: ["010", "101", "101", "101", "010"],
+      H: ["101", "101", "111", "101", "101"],
+      F: ["111", "100", "110", "100", "100"],
+      Z: ["111", "001", "010", "100", "111"],
+      B: ["110", "101", "110", "101", "110"],
+      J: ["001", "001", "001", "101", "010"],
+      E: ["111", "100", "110", "100", "111"],
+      W: ["10001", "10001", "10101", "11011", "10001"],
+      " ": ["00", "00", "00", "00", "00"]
+    };
+
+    function personScale() {
+      return Math.max(1, Math.floor(sceneWidth / 500));
+    }
+
+    function pick(list) {
+      return list[Math.floor(Math.random() * list.length)];
+    }
 
     function resizeScene() {
       const pixelScale = 1.5;
@@ -247,6 +285,22 @@
       canvas.height = sceneHeight;
       skyWindows.length = 0;
       stars.length = 0;
+      dancers.length = 0;
+      const dancerCount = Math.max(8, Math.min(18, Math.floor(sceneWidth / 60))) + 40;
+      for (let i = 0; i < dancerCount; i += 1) {
+        dancers.push({
+          xf: .22 + (i + Math.random() * .8) / dancerCount * .68,
+          yf: Math.random(),
+          skin: pick(SKINS),
+          hair: pick(HAIRS),
+          shirt: pick(SHIRTS),
+          pants: pick(PANTS),
+          hat: Math.random() > .55 ? pick(PALETTE) : null,
+          style: Math.floor(Math.random() * 3),
+          phase: Math.floor(Math.random() * 4)
+        });
+      }
+      dancers.sort((a, b) => a.yf - b.yf);
       for (const layout of windowLayouts) {
         const skyWindow = {
           x: Math.floor(sceneWidth * layout.left),
@@ -483,8 +537,8 @@
     }
 
     function drawTable(ground, now) {
-      const unit = pixelUnit(150);
-      const left = Math.floor(sceneWidth * .36);
+      const unit = pixelUnit(220);
+      const left = Math.floor(sceneWidth * .3);
       const width = 34 * unit;
       const top = ground - 12 * unit;
 
@@ -532,7 +586,7 @@
     function drawSleepingDog(ground, now) {
       const dogWidth = Math.round(Math.max(88, Math.min(156, sceneWidth * .17)));
       const scale = dogWidth / 76;
-      const x = Math.min(Math.floor(sceneWidth * .74), sceneWidth - 86 * scale);
+      const x = sceneWidth - Math.round(84 * scale);
       const party = celebrating(now);
       const breath = reducedMotion ? 0 : -Math.round(Math.max(0, Math.sin(now / 900)) * 2 * scale);
       const rect = (left, top, width, height, color) => {
@@ -598,6 +652,275 @@
       }
     }
 
+    // ---------- dance floor ----------
+
+    function pixelLine(x0, y0, x1, y1, width, color) {
+      const distance = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+      const steps = Math.max(1, Math.ceil(distance / Math.max(1, width / 2)));
+      for (let i = 0; i <= steps; i += 1) {
+        const t = i / steps;
+        pixelRect(x0 + (x1 - x0) * t - width / 2, y0 + (y1 - y0) * t - width / 2, width, width, color);
+      }
+    }
+
+    function textWidth(text) {
+      let width = -1;
+      for (const ch of text) width += (GLYPHS[ch] || GLYPHS[" "])[0].length + 1;
+      return width;
+    }
+
+    function drawPixelText(text, x, y, px, color) {
+      let cursor = x;
+      for (const ch of text) {
+        const glyph = GLYPHS[ch] || GLYPHS[" "];
+        glyph.forEach((row, r) => {
+          for (let c = 0; c < row.length; c += 1) {
+            if (row[c] === "1") pixelRect(cursor + c * px, y + r * px, px, px, color);
+          }
+        });
+        cursor += (glyph[0].length + 1) * px;
+      }
+    }
+
+    function beatInfo(now) {
+      return { index: Math.floor(now / BEAT_MS), phase: (now % BEAT_MS) / BEAT_MS };
+    }
+
+    function boothLayout(ground) {
+      const s = personScale();
+      const cx = Math.floor(sceneWidth * .6);
+      return { s, cx, top: ground - 20 * s, djXs: [cx - 21 * s, cx + 21 * s] };
+    }
+
+    function djTorsoTop(booth, now) {
+      const beat = beatInfo(now);
+      const nod = !reducedMotion && beat.phase < .35 ? booth.s : 0;
+      return booth.top - 16 * booth.s + nod;
+    }
+
+    function drawDJBody(dj, djX, booth, now) {
+      const { s } = booth;
+      const torsoW = 29;
+      const left = djX - 14 * s;
+      const torsoTop = djTorsoTop(booth, now);
+
+      pixelRect(left, torsoTop, torsoW * s, 18 * s, dj.shirt);
+      pixelRect(left, torsoTop, s, s, "#1b2142");
+      pixelRect(left + (torsoW - 1) * s, torsoTop, s, s, "#1b2142");
+      pixelRect(djX - 3 * s, torsoTop, 7 * s, 2 * s, dj.skin);
+      const tw = textWidth(dj.name);
+      drawPixelText(dj.name, djX - Math.floor(tw / 2) * s, torsoTop + 3 * s, s, dj.text);
+
+      pixelRect(djX - 2 * s, torsoTop - 2 * s, 5 * s, 2 * s, dj.skin);
+      pixelRect(djX - 6 * s, torsoTop - 13 * s, 13 * s, 11 * s, dj.skin);
+      pixelRect(djX - 6 * s, torsoTop - 14 * s, 13 * s, 3 * s, dj.hair);
+      pixelRect(djX - 6 * s, torsoTop - 12 * s, 2 * s, 3 * s, dj.hair);
+      pixelRect(djX + 5 * s, torsoTop - 12 * s, 2 * s, 3 * s, dj.hair);
+      pixelRect(djX - 3 * s, torsoTop - 8 * s, s, 2 * s, "#263b37");
+      pixelRect(djX + 3 * s, torsoTop - 8 * s, s, 2 * s, "#263b37");
+      pixelRect(djX - 2 * s, torsoTop - 5 * s, 5 * s, s, "#8a3b3b");
+
+      pixelRect(djX - 7 * s, torsoTop - 16 * s, 15 * s, 2 * s, "#202434");
+      pixelRect(djX - 8 * s, torsoTop - 15 * s, 2 * s, 5 * s, "#202434");
+      pixelRect(djX + 7 * s, torsoTop - 15 * s, 2 * s, 5 * s, "#202434");
+      pixelRect(djX - 9 * s, torsoTop - 10 * s, 3 * s, 5 * s, "#202434");
+      pixelRect(djX + 7 * s, torsoTop - 10 * s, 3 * s, 5 * s, "#202434");
+      pixelRect(djX - 8 * s, torsoTop - 9 * s, s, 3 * s, dj.cup);
+      pixelRect(djX + 8 * s, torsoTop - 9 * s, s, 3 * s, dj.cup);
+    }
+
+    function drawDJArms(dj, djX, booth, now) {
+      const { s, cx, top } = booth;
+      const beat = beatInfo(now);
+      const torsoTop = djTorsoTop(booth, now);
+      const left = djX - 14 * s;
+      const right = left + 29 * s;
+      const outerX = dj.side < 0 ? left - s : right + s;
+      const innerX = dj.side < 0 ? right + s : left - s;
+
+      // outer arm scratches the record under the DJ
+      const scratch = reducedMotion ? 0 : Math.round(Math.sin(now / 90 + dj.phase) * 2) * s;
+      const elbowX = outerX + dj.side * 2 * s;
+      const elbowY = torsoTop + 9 * s;
+      const handX = djX + dj.side * 6 * s + scratch;
+      pixelLine(outerX, torsoTop + 2 * s, elbowX, elbowY, 3 * s, dj.shirt);
+      pixelLine(elbowX, elbowY, handX, top - 6 * s, 2 * s, dj.skin);
+      pixelRect(handX - s, top - 7 * s, 3 * s, 2 * s, dj.skin);
+
+      // inner arm: on the mixer, or up in the air every fourth bar
+      const raised = !reducedMotion && (celebrating(now) || (Math.floor(beat.index / 4) + dj.phase) % 4 === 0);
+      if (raised) {
+        const fistY = torsoTop - (beat.phase < .5 ? 14 : 12) * s;
+        pixelLine(innerX, torsoTop + 2 * s, innerX - dj.side * s, torsoTop - 3 * s, 3 * s, dj.shirt);
+        pixelLine(innerX - dj.side * s, torsoTop - 3 * s, innerX - dj.side * s, fistY, 2 * s, dj.skin);
+        pixelRect(innerX - dj.side * s - s, fistY - 2 * s, 3 * s, 3 * s, dj.skin);
+      } else {
+        const mixX = cx + dj.side * 3 * s;
+        pixelLine(innerX, torsoTop + 2 * s, innerX, torsoTop + 8 * s, 3 * s, dj.shirt);
+        pixelLine(innerX, torsoTop + 8 * s, mixX, top - 6 * s, 2 * s, dj.skin);
+        pixelRect(mixX - s, top - 7 * s, 3 * s, 2 * s, dj.skin);
+      }
+    }
+
+    function drawSpeaker(x, ground, s, pulse) {
+      pixelRect(x, ground - 32 * s, 13 * s, 32 * s, "#1a1c2c");
+      pixelRect(x + s, ground - 31 * s, 11 * s, 30 * s, "#232638");
+      pixelRect(x + 4 * s, ground - 28 * s, 5 * s, 5 * s, "#3a3f5c");
+      pixelRect(x + 5 * s, ground - 27 * s, 3 * s, 3 * s, "#14162a");
+      const grow = pulse ? s : 0;
+      pixelRect(x + 2 * s - grow, ground - 18 * s - grow, 9 * s + 2 * grow, 9 * s + 2 * grow, "#3a3f5c");
+      pixelRect(x + 4 * s, ground - 16 * s, 5 * s, 5 * s, "#14162a");
+      pixelRect(x + 6 * s, ground - 14 * s, s, s, pulse ? "#c79bff" : "#5b3a8c");
+    }
+
+    function drawBanner(booth, ground) {
+      const { s, cx } = booth;
+      const label = "FORZA BAJEN";
+      const tw = textWidth(label);
+      const bannerWidth = tw * s + 8 * s;
+      const bannerHeight = 11 * s;
+      const left = cx - Math.floor(bannerWidth / 2);
+      const top = ground - 58 * s;
+
+      pixelRect(left - 2 * s, top - s, bannerWidth + 4 * s, s, "#fff4dc");
+      pixelRect(left - 2 * s, top + bannerHeight, bannerWidth + 4 * s, s, "#fff4dc");
+      pixelRect(left, top, bannerWidth, bannerHeight, "#21864a");
+      pixelRect(left + s, top + s, bannerWidth - 2 * s, bannerHeight - 2 * s, "#18713d");
+      drawPixelText(label, left + 4 * s, top + 3 * s, s, "#fff4dc");
+    }
+
+    function drawBooth(booth, ground, now) {
+      const { s, cx, top, djXs } = booth;
+      const beat = beatInfo(now);
+      const left = cx - 42 * s;
+      const width = 84 * s;
+      const pulse = !reducedMotion && beat.phase < .18;
+
+      drawSpeaker(left - 15 * s, ground, s, pulse);
+      drawSpeaker(left + width + 2 * s, ground, s, pulse);
+
+      // turntables and mixer on top
+      djXs.forEach((djX, index) => {
+        pixelRect(djX - 9 * s, top - 4 * s, 18 * s, 3 * s, "#3a3f5c");
+        pixelRect(djX - 7 * s, top - 5 * s, 14 * s, 2 * s, "#0c0d16");
+        pixelRect(djX - s, top - 5 * s, 2 * s, s, index ? "#8fd6ff" : "#e0607e");
+        const spin = reducedMotion ? 0 : Math.floor(now / 70) % 14;
+        pixelRect(djX - 7 * s + spin * s, top - 5 * s, s, s, "#6d6f8a");
+      });
+      pixelRect(cx - 6 * s, top - 4 * s, 12 * s, 3 * s, "#3a3f5c");
+      for (let led = 0; led < 4; led += 1) {
+        const on = (beat.index + led) % 4 < 2;
+        pixelRect(cx - 4 * s + led * 2 * s, top - 3 * s, s, s, on ? PALETTE[led] : "#232638");
+      }
+
+      // desk
+      pixelRect(left - 2 * s, top - 2 * s, width + 4 * s, 3 * s, "#2b2f45");
+      pixelRect(left - 2 * s, top - 2 * s, width + 4 * s, s, "#4a5070");
+      pixelRect(left, top + s, width, 19 * s, "#14162a");
+      pixelRect(left, top + s, width, s, "#c79bff");
+
+      // equalizer on the front
+      const bars = 16;
+      const barW = 3 * s;
+      const eqLeft = cx - Math.floor(bars * 4 * s / 2) + s;
+      for (let bar = 0; bar < bars; bar += 1) {
+        const value = Math.sin(beat.index * 7.13 + bar * 3.7) * 43758.5453;
+        const random = value - Math.floor(value);
+        const shape = 1 - Math.abs(bar - bars / 2) / bars;
+        const decay = reducedMotion ? .5 : 1 - beat.phase * .6;
+        const level = Math.max(1, Math.round((3 + random * 9) * shape * decay));
+        for (let step = 0; step < level; step += 1) {
+          const color = step > 8 ? "#e0607e" : step > 5 ? "#ffd078" : "#b8d68b";
+          pixelRect(eqLeft + bar * 4 * s, ground - 4 * s - step * s, barW, s - (s > 1 ? 1 : 0), color);
+        }
+      }
+    }
+
+    function drawDancer(dancer, ground, now) {
+      const s = personScale();
+      const beat = beatInfo(now);
+      const floorDepth = sceneHeight - ground;
+      const foot = ground + 6 * s + Math.round(dancer.yf * Math.max(0, floorDepth * .72 - 6 * s));
+      const x = Math.floor(sceneWidth * dancer.xf);
+      const still = reducedMotion;
+      const step = still ? 0 : (beat.index + dancer.phase) % 2;
+      const energy = celebrating(now) ? 2 : 1;
+      const jump = !still && dancer.style === 2 && beat.phase < .3 ? 2 * energy * s : 0;
+      const dip = !still && beat.phase < .5 ? s : 0;
+      const y = foot - jump;
+      const body = y + dip;
+
+      pixelRect(x + (2 - step) * s, y - 8 * s, 2 * s, 7 * s, dancer.pants);
+      pixelRect(x + (6 + step) * s, y - 8 * s, 2 * s, 7 * s, dancer.pants);
+      pixelRect(x + (1 - step) * s, y - s, 3 * s, s, "#1b1b24");
+      pixelRect(x + (6 + step) * s, y - s, 3 * s, s, "#1b1b24");
+      pixelRect(x + s, body - 16 * s, 8 * s, 9 * s, dancer.shirt);
+
+      const armUp = (side) => {
+        const ax = side < 0 ? x - s : x + 9 * s;
+        pixelRect(ax, body - 22 * s, 2 * s, 8 * s, dancer.skin);
+        pixelRect(ax, body - 16 * s, 2 * s, 2 * s, dancer.shirt);
+      };
+      const armOut = (side, high) => {
+        const ax = side < 0 ? x - 2 * s : x + 9 * s;
+        pixelRect(ax, body - (high ? 17 : 14) * s, 3 * s, 2 * s, dancer.skin);
+        pixelRect(side < 0 ? ax - s : ax + 3 * s, body - (high ? 19 : 13) * s, s, 2 * s, dancer.skin);
+      };
+      if (dancer.style === 0) {
+        if (step) { armUp(-1); armUp(1); } else { armOut(-1, true); armOut(1, true); }
+      } else if (dancer.style === 1) {
+        armOut(-1, step === 1);
+        armOut(1, step === 0);
+      } else if (jump) {
+        armUp(step ? -1 : 1);
+        armOut(step ? 1 : -1, false);
+      } else {
+        armOut(-1, false);
+        armOut(1, false);
+      }
+
+      pixelRect(x + 3 * s, body - 17 * s, 4 * s, s, dancer.skin);
+      pixelRect(x + 2 * s, body - 23 * s, 6 * s, 6 * s, dancer.skin);
+      pixelRect(x + 2 * s, body - 24 * s, 6 * s, 2 * s, dancer.hair);
+      pixelRect(x + 2 * s, body - 22 * s, s, 2 * s, dancer.hair);
+      pixelRect(x + 3 * s, body - 21 * s, s, s, "#263b37");
+      pixelRect(x + 6 * s, body - 21 * s, s, s, "#263b37");
+      if (dancer.hat) {
+        pixelRect(x + 3 * s, body - 26 * s, 4 * s, 2 * s, dancer.hat);
+        pixelRect(x + 4 * s, body - 28 * s, 2 * s, 2 * s, dancer.hat);
+        pixelRect(x + 4 * s, body - 29 * s, 2 * s, s, "#fff4dc");
+      }
+    }
+
+    function drawDiscoBall(now) {
+      const s = personScale();
+      const bx = Math.floor(sceneWidth * .58);
+      const by = Math.floor(sceneHeight * .15);
+      const radius = 6 * s;
+      pixelRect(bx, 0, 1, by - radius, "#9aa4c8");
+      const turn = reducedMotion ? 0 : Math.floor(now / 160);
+      for (let gy = -radius; gy <= radius; gy += s) {
+        for (let gx = -radius; gx <= radius; gx += s) {
+          if (gx * gx + gy * gy > radius * radius) continue;
+          const tile = (gx / s + gy / s * 3 + turn) % 5;
+          const color = tile === 0 ? "#ffffff" : tile < 3 ? "#c7cfe8" : "#7b84b0";
+          pixelRect(bx + gx, by + gy, s, s, color);
+        }
+      }
+      return { bx, by };
+    }
+
+    function drawDiscoSpots(now) {
+      if (reducedMotion) return;
+      const s = personScale();
+      for (let spot = 0; spot < 10; spot += 1) {
+        const angle = now / 2200 + spot * .63;
+        const sx = sceneWidth * (.55 + Math.cos(angle) * .32);
+        const sy = sceneHeight * (.64 + Math.sin(angle * 1.7 + spot) * .1);
+        pixelRect(sx, sy, 2 * s, 2 * s, PALETTE[spot % PALETTE.length] + "66");
+      }
+    }
+
     function updateConfetti(now) {
       if (celebrating(now) && !paused && confetti.length < 360) {
         for (let i = 0; i < 4; i += 1) {
@@ -646,6 +969,7 @@
       drawGarland();
       drawBalloons(now);
       drawClock(now);
+      drawDiscoBall(now);
 
       const ground = Math.floor(sceneHeight * .82);
       pixelRect(0, ground - 5, sceneWidth, 2, "#6d4f86");
@@ -657,8 +981,15 @@
         pixelRect(Math.floor((plank % 2) * sceneWidth * .19), y + 1, 1, Math.max(1, Math.floor(sceneHeight * .025)), "#33231f");
       }
 
+      drawDiscoSpots(now);
       drawTable(ground, now);
+      const booth = boothLayout(ground);
+      drawBanner(booth, ground);
+      DJS.forEach((dj, index) => drawDJBody(dj, booth.djXs[index], booth, now));
+      drawBooth(booth, ground, now);
+      DJS.forEach((dj, index) => drawDJArms(dj, booth.djXs[index], booth, now));
       drawSleepingDog(ground, now);
+      for (const dancer of dancers) drawDancer(dancer, ground, now);
       updateConfetti(now);
     }
 
